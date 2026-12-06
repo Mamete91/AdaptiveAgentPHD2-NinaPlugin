@@ -79,11 +79,16 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Dashboard
         private void OnAgentHealthChanged(AgentHealth health)
         {
             if (!health.IsOnline) { return; }
-            // Guard difensivo: l'evento puo' arrivare su un View gia' scaricato (fuori visual tree).
-            if (!IsLoaded) { return; }
 
-            // L'evento arriva dal thread del timer del poller: marshaling sul UI thread.
-            Dispatcher.Invoke(() => NavigateToDashboard());
+            // L'evento arriva dal thread del timer del poller. Anche IsLoaded si legge SOLO sul
+            // thread UI: letto qui lanciava "The calling thread cannot access this object" a ogni
+            // ritorno online dell'Agente (log NINA del Minix 05/12, 20:16-20:24), e il pannello
+            // non si ricaricava. Tutto il lavoro passa al thread UI; BeginInvoke non blocca il timer.
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                // Guard difensivo: l'evento puo' arrivare su un View gia' scaricato (fuori visual tree).
+                if (IsLoaded) { NavigateToDashboard(); }
+            }));
         }
 
         private void NavigateToDashboard()

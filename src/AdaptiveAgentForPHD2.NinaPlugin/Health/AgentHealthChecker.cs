@@ -138,7 +138,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
             }
             catch (Exception ex)
             {
-                Logger.Warning($"AgentHealthChecker: a StatusChanged subscriber threw ({ex.Message}) — safety evaluation continues");
+                // Cintura di sicurezza: i subscriber sono gia' chiamati uno per uno (EventiSicuri).
+                Logger.Warning($"AgentHealthChecker: health update failed ({ex.Message}) — safety evaluation continues");
             }
 
             if (!_statusPollingEnabled) { return; }
@@ -156,14 +157,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
                 snap = await ProbeStatusAsync().ConfigureAwait(false);
             }
 
-            try
-            {
-                StatusUpdated?.Invoke(snap);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"AgentHealthChecker: a StatusUpdated subscriber threw ({ex.Message})");
-            }
+            EventiSicuri.ChiamaTutti(StatusUpdated, snap, "StatusUpdated");
         }
 
         /// <summary>Applica lo stato /about: aggiorna Current e solleva StatusChanged SOLO sulle transizioni.</summary>
@@ -179,7 +173,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
                     ? $"Adaptive Agent online v{health.Version}"
                     : "Adaptive Agent offline");
             }
-            StatusChanged?.Invoke(health);
+            EventiSicuri.ChiamaTutti(StatusChanged, health, "StatusChanged");
         }
 
         private async Task<AgentHealth> ProbeAsync()
