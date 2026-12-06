@@ -26,6 +26,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Tests
             public int GuideSilenceSeconds { get; set; } = 90;
             public int GuideUnobservablePolls { get; set; } = 3;
             public int SkyDegradingUnsafePolls { get; set; } = 8;
+            public bool GuideUnavailableEnabled { get; set; } = true;
+            public int GuideUnavailableSeconds { get; set; } = 60;
         }
 
         /// <summary>Un tick di guida sana: stella tracciata, sereno confermato, canale pronto.</summary>

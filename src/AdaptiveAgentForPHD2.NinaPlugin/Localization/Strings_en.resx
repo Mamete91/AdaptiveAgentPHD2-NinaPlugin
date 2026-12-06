@@ -60,7 +60,12 @@ The monitor only reports: N.I.N.A.&#x27;s Sequence Engine stays in charge of the
   <data name="Settings_DashUrl_Label" xml:space="preserve"><value>Agent dashboard URL</value></data>
   <data name="Settings_GuideObs_Check" xml:space="preserve"><value>Report unsafe when the guide channel goes silent</value></data>
   <data name="Settings_GuideObs_Help" xml:space="preserve"><value>Watches whether PHD2 is still delivering guide frames at all — not how good the guiding is (that is the adaptive engine&#x27;s job). Legitimate pauses (meridian flip, autofocus, manual stop) are announced by PHD2 and never raise an alarm; a guide camera that dies stops talking instead, and that silence is what this detects. A severe PHD2 alert or a burst of per-frame star errors halves the delay. When frames return, with cloud safety on the monitor goes safe only after the guide has confirmed a clear sky.</value></data>
-  <data name="Settings_GuideObs_Label" xml:space="preserve"><value>Silent guide channel</value></data>
+  <data name="Settings_GuideObs_Label" xml:space="preserve"><value>Silent guide channel</value></data>
+  <data name="Settings_GuideUnavail_Label" xml:space="preserve"><value>Guiding unavailable</value></data>
+  <data name="Settings_GuideUnavail_Check" xml:space="preserve"><value>Report unsafe when the sequence can no longer use guiding</value></data>
+  <data name="Settings_GuideUnavail_Help" xml:space="preserve"><value>Once guiding has been used, checks that the chain is whole: N.I.N.A. connected to PHD2, PHD2 reachable, guide camera and mount connected in PHD2. If a link breaks (PHD2 crashed or disconnected from N.I.N.A., guide camera USB unplugged) the sequence would keep shooting unguided, without dithering and without stopping guiding at the flip. Before guiding has started, or for flats, an incomplete chain does not count. It returns safe once guiding is reconnected, running again and has confirmed a clear sky.</value></data>
+  <data name="Settings_GuideUnavailSeconds" xml:space="preserve"><value>Confirm (s):</value></data>
+  <data name="Settings_GuideUnavailSeconds_Tip" xml:space="preserve"><value>Seconds of broken chain before reporting unsafe: they cover the reconnection attempt PHD2 makes on its own. A broken connection does not pass like a cloud, so a short time is enough. Default 60 (allowed 15–600).</value></data>
   <data name="Settings_GuidePolls" xml:space="preserve"><value>Silent → unsafe (polls):</value></data>
   <data name="Settings_GuidePolls_Tip" xml:space="preserve"><value>Polls of confirmed silence before declaring UNSAFE. Frames flowing again drain the count. Higher = more tolerant of brief gaps. Factory value 3: at 15 s unsafe comes about 2 minutes after the last frame.</value></data>
   <data name="Settings_GuideSilence" xml:space="preserve"><value>Silence threshold (s):</value></data>
@@ -96,7 +101,9 @@ The monitor only reports: N.I.N.A.&#x27;s Sequence Engine stays in charge of the
   <data name="Toast_AgentUnreachable" xml:space="preserve"><value>Adaptive Agent: Agent unreachable — the monitor is watching (unsafe if it persists during an active session)</value></data>
   <data name="Toast_AutoLaunchError" xml:space="preserve"><value>Adaptive Agent auto-launch error: {0}</value></data>
   <data name="Toast_AutoLaunchFailed" xml:space="preserve"><value>Adaptive Agent auto-launch failed: {0}</value></data>
-  <data name="Toast_GuideUnobservable" xml:space="preserve"><value>Adaptive Agent: the guide channel stopped responding while guiding was expected — reporting unsafe. Check the guide camera / USB.</value></data>
+  <data name="Toast_GuideUnobservable" xml:space="preserve"><value>Adaptive Agent: the guide channel stopped responding while guiding was expected — reporting unsafe. Check the guide camera / USB.</value></data>
+  <data name="Toast_GuideUnavailable" xml:space="preserve"><value>Adaptive Agent: guiding is no longer usable by the sequence (N.I.N.A. disconnected from PHD2, PHD2 closed, or guide camera/mount disconnected in PHD2) — reporting unsafe. The Recovery probe will try to reconnect the guider.</value></data>
+  <data name="Toast_GuideRepairFailed" xml:space="preserve"><value>Adaptive Agent: reconnecting the guider failed ({0}) — next attempt in 10 minutes while unsafe. If that is not enough, reconnect the guider in N.I.N.A. and check cable and USB.</value></data>
   <data name="Toast_MeridianOpen" xml:space="preserve"><value>Adaptive Agent: meridian protection window open — authorizing the mechanical flip only. Sky checks stay active; after the flip the sequence goes back to waiting for safe.</value></data>
   <data name="Toast_MeridianFlipDone" xml:space="preserve"><value>Adaptive Agent: meridian flip completed — protection window closed, the monitor reports the real state again: if the sky is not clear yet the sequence keeps waiting.</value></data>
   <data name="Toast_MeridianTimeout" xml:space="preserve"><value>Adaptive Agent: meridian protection window expired — the flip did not start within 20 minutes (trigger missing or disabled?) or did not finish within 30. When the sky clears, check the mount: if tracking is stopped re-enable it manually, then N.I.N.A. will flip on its own.</value></data>
@@ -104,7 +111,6 @@ The monitor only reports: N.I.N.A.&#x27;s Sequence Engine stays in charge of the
   <data name="Toast_StarLostUnsafe" xml:space="preserve"><value>Adaptive Agent: guide star lost for {0} — reporting unsafe</value></data>
   <data name="Unit_Minutes" xml:space="preserve"><value>{0} minutes</value></data>
   <data name="Toast_GuideSkyUnsafe" xml:space="preserve"><value>Adaptive Agent: the guide-star signal collapsed (clouds, or a guide-camera problem) — reporting unsafe. It returns safe on its own once the guide channel confirms a clear sky.</value></data>
-  <data name="Probe_Issue_Guider" xml:space="preserve"><value>Guider not connected — the probe cannot restart guiding</value></data>
   <data name="Toast_GuideProbeFailed" xml:space="preserve"><value>Adaptive Agent: restarting guiding failed ({0}) — will retry after the minimum interval while unsafe</value></data>
   <data name="Settings_Section_Agent" xml:space="preserve"><value>Connection to the Agent</value></data>
   <data name="Settings_Section_Sky" xml:space="preserve"><value>Sky — judged by the guide camera</value></data>

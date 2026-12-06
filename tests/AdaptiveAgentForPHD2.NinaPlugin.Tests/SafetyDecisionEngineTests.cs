@@ -31,6 +31,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Tests
             public bool GuideUnobservableEnabled { get; set; } = true;
             public int GuideSilenceSeconds { get; set; } = 90;
             public int GuideUnobservablePolls { get; set; } = 3;
+            public bool GuideUnavailableEnabled { get; set; } = true;
+            public int GuideUnavailableSeconds { get; set; } = 60;
         }
 
         /// <summary>Snapshot di un Agente SENZA giudice del cielo e senza la stella persa

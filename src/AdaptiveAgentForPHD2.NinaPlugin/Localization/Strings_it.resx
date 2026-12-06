@@ -60,7 +60,12 @@ Il monitor si limita a segnalare: il Sequence Engine di N.I.N.A. resta padrone d
   <data name="Settings_DashUrl_Label" xml:space="preserve"><value>URL della dashboard dell&#x27;Agente</value></data>
   <data name="Settings_GuideObs_Check" xml:space="preserve"><value>Dichiara unsafe quando il canale di guida ammutolisce</value></data>
   <data name="Settings_GuideObs_Help" xml:space="preserve"><value>Sorveglia se PHD2 sta ancora consegnando frame di guida — non quanto guida bene (quello è compito del motore adattivo). Le pause legittime (flip al meridiano, autofocus, stop manuale) PHD2 le annuncia e non generano mai allarmi; una camera di guida che si guasta smette invece di parlare, ed è quel silenzio che questo rileva. Un alert grave di PHD2 o una raffica di errori stella per-frame dimezzano l&#x27;attesa. Quando i frame tornano, con la sicurezza nubi attiva il safe arriva solo dopo che la guida ha confermato il sereno.</value></data>
-  <data name="Settings_GuideObs_Label" xml:space="preserve"><value>Canale di guida muto</value></data>
+  <data name="Settings_GuideObs_Label" xml:space="preserve"><value>Canale di guida muto</value></data>
+  <data name="Settings_GuideUnavail_Label" xml:space="preserve"><value>Guida non disponibile</value></data>
+  <data name="Settings_GuideUnavail_Check" xml:space="preserve"><value>Dichiara unsafe quando la sequenza non può più usare la guida</value></data>
+  <data name="Settings_GuideUnavail_Help" xml:space="preserve"><value>Dopo che la guida è stata usata, controlla che la catena sia intera: NINA collegato a PHD2, PHD2 raggiungibile, camera di guida e montatura collegate in PHD2. Se un anello si rompe (PHD2 crashato o scollegato da NINA, USB della camera staccata) la sequenza scatterebbe senza guida, senza dither e senza fermare la guida al flip. Prima di aver guidato, o per i flat, una catena incompleta non conta. Torna safe quando la guida è ricollegata e ripartita e ha confermato il sereno.</value></data>
+  <data name="Settings_GuideUnavailSeconds" xml:space="preserve"><value>Conferma (s):</value></data>
+  <data name="Settings_GuideUnavailSeconds_Tip" xml:space="preserve"><value>Secondi di catena rotta prima di dichiarare unsafe: coprono il tentativo di riconnessione che PHD2 fa da solo. Un collegamento rotto non passa come una nuvola, quindi basta poco. Di fabbrica 60 (ammessi 15–600).</value></data>
   <data name="Settings_GuidePolls" xml:space="preserve"><value>Silenzio → unsafe (poll):</value></data>
   <data name="Settings_GuidePolls_Tip" xml:space="preserve"><value>Poll di silenzio confermato prima di dichiarare UNSAFE. I frame che tornano a fluire scaricano il conteggio. Più alto = più tollerante ai buchi brevi. Di fabbrica 3: con 15 s l&#x27;unsafe arriva circa 2 minuti dopo l&#x27;ultimo frame.</value></data>
   <data name="Settings_GuideSilence" xml:space="preserve"><value>Soglia di silenzio (s):</value></data>
@@ -96,7 +101,9 @@ Il monitor si limita a segnalare: il Sequence Engine di N.I.N.A. resta padrone d
   <data name="Toast_AgentUnreachable" xml:space="preserve"><value>Adaptive Agent: Agente non raggiungibile — il monitor vigila (unsafe se persiste durante una sessione attiva)</value></data>
   <data name="Toast_AutoLaunchError" xml:space="preserve"><value>Errore nell&#x27;avvio automatico dell&#x27;Adaptive Agent: {0}</value></data>
   <data name="Toast_AutoLaunchFailed" xml:space="preserve"><value>Avvio automatico dell&#x27;Adaptive Agent non riuscito: {0}</value></data>
-  <data name="Toast_GuideUnobservable" xml:space="preserve"><value>Adaptive Agent: il canale di guida ha smesso di rispondere mentre la guida era attesa — dichiarato unsafe. Controlla camera di guida / USB.</value></data>
+  <data name="Toast_GuideUnobservable" xml:space="preserve"><value>Adaptive Agent: il canale di guida ha smesso di rispondere mentre la guida era attesa — dichiarato unsafe. Controlla camera di guida / USB.</value></data>
+  <data name="Toast_GuideUnavailable" xml:space="preserve"><value>Adaptive Agent: la guida non è più utilizzabile dalla sequenza (NINA scollegato da PHD2, PHD2 chiuso, o camera di guida/montatura scollegate in PHD2) — dichiarato unsafe. Il Recovery probe prova a ricollegare la guida.</value></data>
+  <data name="Toast_GuideRepairFailed" xml:space="preserve"><value>Adaptive Agent: ricollegamento della guida non riuscito ({0}) — nuovo tentativo fra 10 minuti finché unsafe. Se non basta, ricollega la guida in NINA e controlla cavo e USB.</value></data>
   <data name="Toast_MeridianOpen" xml:space="preserve"><value>Adaptive Agent: finestra di protezione meridiano aperta — autorizzata la sola manovra di flip. I controlli sul cielo restano attivi; dopo il flip la sequenza torna in attesa del safe.</value></data>
   <data name="Toast_MeridianFlipDone" xml:space="preserve"><value>Adaptive Agent: meridian flip completato — finestra chiusa, il monitor torna a riportare lo stato reale: se il cielo non è ancora sereno la sequenza resta in attesa.</value></data>
   <data name="Toast_MeridianTimeout" xml:space="preserve"><value>Adaptive Agent: finestra di protezione meridiano scaduta — il flip non è partito entro 20 minuti (trigger assente o disattivato?) o non si è concluso entro 30. Al ritorno del sereno controlla la montatura: se il tracking è fermo riattivalo a mano, poi NINA eseguirà il flip da sola.</value></data>
@@ -104,7 +111,6 @@ Il monitor si limita a segnalare: il Sequence Engine di N.I.N.A. resta padrone d
   <data name="Toast_StarLostUnsafe" xml:space="preserve"><value>Adaptive Agent: stella di guida persa da {0} — dichiarato unsafe</value></data>
   <data name="Unit_Minutes" xml:space="preserve"><value>{0} minuti</value></data>
   <data name="Toast_GuideSkyUnsafe" xml:space="preserve"><value>Adaptive Agent: il segnale della stella di guida è crollato (nubi, o un problema della camera di guida) — dichiarato unsafe. Si torna safe da soli quando la guida conferma il sereno.</value></data>
-  <data name="Probe_Issue_Guider" xml:space="preserve"><value>Guida non connessa — la sonda non può far ripartire la guida</value></data>
   <data name="Toast_GuideProbeFailed" xml:space="preserve"><value>Adaptive Agent: ripartenza della guida non riuscita ({0}) — riproverò dopo l'intervallo minimo finché unsafe</value></data>
   <data name="Settings_Section_Agent" xml:space="preserve"><value>Collegamento all'Agente</value></data>
   <data name="Settings_Section_Sky" xml:space="preserve"><value>Cielo — lo giudica la camera di guida</value></data>

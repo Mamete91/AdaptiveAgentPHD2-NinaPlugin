@@ -176,6 +176,23 @@
                    Text="{Binding GuideUnobservablePolls, UpdateSourceTrigger=LostFocus}" />
         </StackPanel>
 
+        <!-- §132 — guida non disponibile: la catena NINA-PHD2-camera/montatura si e' rotta -->
+        <TextBlock FontWeight="SemiBold" Margin="0,10,0,2"
+                   Text="{Binding [Settings_GuideUnavail_Label], Source={x:Static loc:Loc.Instance}}" />
+        <CheckBox Content="{Binding [Settings_GuideUnavail_Check], Source={x:Static loc:Loc.Instance}}"
+                  HorizontalAlignment="Left"
+                  IsChecked="{Binding GuideUnavailableEnabled}" />
+        <TextBlock FontSize="10" Opacity="0.7" TextWrapping="Wrap" Margin="0,2,0,4"
+                   Text="{Binding [Settings_GuideUnavail_Help], Source={x:Static loc:Loc.Instance}}" />
+        <StackPanel Orientation="Horizontal" IsEnabled="{Binding GuideUnavailableEnabled}">
+          <TextBlock VerticalAlignment="Center" Opacity="0.8"
+                     Text="{Binding [Settings_GuideUnavailSeconds], Source={x:Static loc:Loc.Instance}}"
+                     ToolTip="{Binding [Settings_GuideUnavailSeconds_Tip], Source={x:Static loc:Loc.Instance}}" />
+          <TextBox Width="60" Margin="6,0,0,0" Padding="4,3"
+                   ToolTip="{Binding [Settings_GuideUnavailSeconds_Tip], Source={x:Static loc:Loc.Instance}}"
+                   Text="{Binding GuideUnavailableSeconds, UpdateSourceTrigger=LostFocus}" />
+        </StackPanel>
+
         <!-- Fix N6 §5 — Agente irraggiungibile -->
         <TextBlock FontWeight="SemiBold" Margin="0,10,0,2"
                    Text="{Binding [Settings_AgentLost_Label], Source={x:Static loc:Loc.Instance}}" />

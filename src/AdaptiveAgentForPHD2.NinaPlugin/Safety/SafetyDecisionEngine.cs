@@ -9,7 +9,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
     public enum SafetyDecision { NoChange, BecameUnsafe, BecameSafe }
 
     /// <summary>Causa dell'ultima transizione UNSAFE (per log/notifica distinti).</summary>
-    public enum SafetyCause { None, StarLost, Cloud, AgentLost, GuideUnobservable }
+    public enum SafetyCause { None, StarLost, Cloud, AgentLost, GuideUnobservable, GuideUnavailable }
 
     /// <summary>
     /// Motore di decisione del Safety Monitor: riceve uno snapshot di /status per tick e
@@ -32,8 +32,11 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
     ///                       guida non attesa (calibrazione, Guide Assistant, autofocus).
     ///   AGENT_LOST          Agente irraggiungibile a sessione attiva (fix N6, Bug C).
     ///   GUIDE_UNOBSERVABLE  canale di guida muto mentre la guida e' attesa (§68).
+    ///   GUIDE_UNAVAILABLE   §132 — la catena della guida si e' rotta dopo che la guida e'
+    ///                       stata usata: NINA non e' collegato a PHD2, l'Agente non lo
+    ///                       raggiunge, o PHD2 ha perso camera/montatura (GuideChain).
     ///
-    /// Rientro: al rilascio di STAR_LOST, AGENT_LOST e GUIDE_UNOBSERVABLE il latch passa al
+    /// Rientro: al rilascio di STAR_LOST, AGENT_LOST, GUIDE_UNOBSERVABLE e GUIDE_UNAVAILABLE il latch passa al
     /// cielo della guida, saturato: il SAFE lo concede la guida quando conferma il sereno,
     /// non il solo ritorno dei dati (§126-bis).
     ///
@@ -74,6 +77,15 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         // Memoria di sessione: la guida era attiva all'ultimo /status valido (AGENT_LOST).
         private bool _lastKnownGuidingActive;
 
+        // §132 — GUIDE_UNAVAILABLE. `_guideInUse`: la guida e' stata usata da quando il monitor
+        // e' collegato (armata al primo "guida attesa" o stella tracciata; si spegne solo con
+        // Connect/Disconnect espliciti del monitor) — prima di guidare, o per i flat, una
+        // catena incompleta non e' un rischio. Accumulatore LEAKY come §68: un controllo
+        // buono in mezzo a una catena che va e viene non azzera il conto.
+        private bool _guideInUse;
+        private double _chainBrokenAccum;
+        private bool _guideUnavailableUnsafe;
+
         /// <summary>Causa dell'ultima transizione UNSAFE (per log/notifica distinti).</summary>
         public SafetyCause LastCause { get; private set; } = SafetyCause.None;
 
@@ -93,7 +105,10 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         /// ingresso: dopo una stella ritrovata il latch passa al cielo della guida e la
         /// dashboard deve dire "si aspetta il sereno", non "stella persa".</summary>
         public SafetyCause CurrentCause =>
-            _starLostUnsafe ? SafetyCause.StarLost
+            // §132 — prima di tutto: e' la causa a monte (con la guida scollegata anche la
+            // stella e il canale tacciono) ed e' l'azione da fare — ricollegare la guida.
+            _guideUnavailableUnsafe ? SafetyCause.GuideUnavailable
+            : _starLostUnsafe ? SafetyCause.StarLost
             : _guideUnobservableUnsafe ? SafetyCause.GuideUnobservable
             : _agentLostUnsafe ? SafetyCause.AgentLost
             : _cloudUnsafe ? SafetyCause.Cloud
@@ -112,6 +127,9 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
             _guideSilenceAccum = 0;
             _guideUnobservableUnsafe = false;
             _lastKnownGuidingActive = false;
+            _guideInUse = false;
+            _chainBrokenAccum = 0;
+            _guideUnavailableUnsafe = false;
             _skyJudge = null;
             _judgeRedecide = true;
             JudgeChangedThisTick = false;
@@ -123,7 +141,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         {
             bool prevUnsafe = AnyUnsafe;
             bool prevStar = _starLostUnsafe, prevCloud = _cloudUnsafe,
-                 prevLost = _agentLostUnsafe, prevGuide = _guideUnobservableUnsafe;
+                 prevLost = _agentLostUnsafe, prevGuide = _guideUnobservableUnsafe,
+                 prevUnavail = _guideUnavailableUnsafe;
             JudgeChangedThisTick = false;
 
             if (!snap.AgentReachable)
@@ -142,7 +161,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
                     }
                 }
                 BuildSummary(snap, settings);
-                return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide);
+                return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide, prevUnavail);
             }
 
             // Agente di nuovo raggiungibile: il contatore rientra; il latch AGENT_LOST viene
@@ -153,7 +172,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
             {
                 // Payload raggiungibile ma incompleto/malformato (transitorio): mantieni tutto.
                 BuildSummary(snap, settings);
-                return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide);
+                return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide, prevUnavail);
             }
 
             // Memoria di sessione: l'unico stato "non attivo" e' INACTIVE (guida ferma volontaria).
@@ -238,6 +257,9 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
                 }
             }
 
+            // ---- GUIDE_UNAVAILABLE (§132) ----
+            EvaluateGuideChain(snap, settings, skyJudge);
+
             // ---- CLOUD: il cielo dalla guida ----
             if (skyJudge)
             {
@@ -245,7 +267,60 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
             }
 
             BuildSummary(snap, settings);
-            return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide);
+            return Transition(prevUnsafe, prevStar, prevCloud, prevLost, prevGuide, prevUnavail);
+        }
+
+        /// <summary>
+        /// §132 — GUIDE_UNAVAILABLE: la sequenza non puo' piu' usare la guida.
+        ///
+        /// Ingresso: catena rotta (un "no" esplicito da NINA, dall'Agente o da PHD2, vedi
+        /// GuideChain) per GuideUnavailableSeconds, dopo che la guida e' stata usata. Breve
+        /// (60 s di fabbrica): un collegamento rotto non passa da solo come una nuvola; basta
+        /// coprire la riconnessione che PHD2 tenta per conto suo.
+        /// Casi (verificati sul codice, NINA 3.2 e PHD2): PHD2 crashato e NINA scollegato
+        /// (05/12, prima restava solo il canale muto, e al riavvio di PHD2 l'Agente si
+        /// ricollegava ma NINA no); USB della camera staccata (PHD2 annuncia uno stop
+        /// qualunque: il monitor restava SAFE e NINA scattava senza guida); PHD2 scollegato
+        /// a mano da NINA (PHD2 continua a guidare da solo, ma NINA non puo' fare dither ne'
+        /// fermare la guida al flip).
+        /// Uscita: catena intera E guida di nuovo operativa (stella tracciata); come gli altri
+        /// latch passa al cielo della guida, saturato (§126-bis).
+        /// </summary>
+        private void EvaluateGuideChain(AgentStatusSnapshot snap, ISafetySettings settings, bool skyJudge)
+        {
+            if (snap.GuidingExpected || snap.StarTracked) { _guideInUse = true; }
+            bool broken = GuideChain.IsBroken(snap.NinaGuiderConnected, snap.Phd2Link, snap.Phd2EquipmentConnected);
+
+            if (!settings.GuideUnavailableEnabled)
+            {
+                _chainBrokenAccum = 0.0;
+                if (_guideUnavailableUnsafe)
+                {
+                    _guideUnavailableUnsafe = false;
+                    if (skyJudge) { SaturateGuideSky(settings); }
+                }
+                return;
+            }
+
+            double cap = GuideChain.PollsFor(settings.GuideUnavailableSeconds, settings.HealthCheckIntervalSeconds);
+            if (broken && _guideInUse)
+            {
+                _chainBrokenAccum = Math.Min(cap, _chainBrokenAccum + 1.0);
+            }
+            else if (!broken)
+            {
+                _chainBrokenAccum = Math.Max(0.0, _chainBrokenAccum - 1.0);
+            }
+            if (_chainBrokenAccum >= cap) { _guideUnavailableUnsafe = true; }
+
+            // Agente senza la stella misurata sugli eventi (prima del 3.1): basta la guida attesa.
+            bool guidaOperativa = snap.StarTracked || (snap.StarLost is null && snap.GuidingExpected);
+            if (_guideUnavailableUnsafe && !broken && guidaOperativa)
+            {
+                _guideUnavailableUnsafe = false;
+                _chainBrokenAccum = 0.0;
+                if (skyJudge) { SaturateGuideSky(settings); }
+            }
         }
 
         /// <summary>
@@ -394,16 +469,18 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
             _cloudUnsafe = true;
         }
 
-        private bool AnyUnsafe => _starLostUnsafe || _cloudUnsafe || _agentLostUnsafe || _guideUnobservableUnsafe;
+        private bool AnyUnsafe => _starLostUnsafe || _cloudUnsafe || _agentLostUnsafe || _guideUnobservableUnsafe
+                                  || _guideUnavailableUnsafe;
 
         private SafetyDecision Transition(bool prevUnsafe,
-            bool prevStar, bool prevCloud, bool prevLost, bool prevGuide)
+            bool prevStar, bool prevCloud, bool prevLost, bool prevGuide, bool prevUnavail)
         {
             bool nowUnsafe = AnyUnsafe;
             if (nowUnsafe && !prevUnsafe)
             {
                 // Causa = il latch scattato in QUESTO tick (in ordine di specificita').
-                LastCause = (_starLostUnsafe && !prevStar) ? SafetyCause.StarLost
+                LastCause = (_guideUnavailableUnsafe && !prevUnavail) ? SafetyCause.GuideUnavailable
+                          : (_starLostUnsafe && !prevStar) ? SafetyCause.StarLost
                           : (_cloudUnsafe && !prevCloud) ? SafetyCause.Cloud
                           : (_agentLostUnsafe && !prevLost) ? SafetyCause.AgentLost
                           : (_guideUnobservableUnsafe && !prevGuide) ? SafetyCause.GuideUnobservable
@@ -437,10 +514,16 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
                 $"lost={(snap.StarLost is bool sl ? B(sl) : "-")}/{snap.StarLostS?.ToString("0", ic) ?? "-"}s " +
                 $"trk={B(snap.StarTracked)} deg={B(snap.SkyDegrading)} ok={B(snap.SkyOk)} " +
                 $"ready={(snap.ChannelReady is bool cr ? B(cr) : "-")}] " +
+                $"chain[nina={N(snap.NinaGuiderConnected)} link={N(snap.Phd2Link)} " +
+                $"eq={N(snap.Phd2EquipmentConnected)} use={B(_guideInUse)} " +
+                $"acc={_chainBrokenAccum.ToString("0.#", ic)}/" +
+                $"{GuideChain.PollsFor(settings.GuideUnavailableSeconds, settings.HealthCheckIntervalSeconds)}] " +
                 $"judge={judge} jready={B(snap.GuideJudgeReady)} | " +
                 $"latch[star={B(_starLostUnsafe)} cloud={B(_cloudUnsafe)} " +
-                $"lost={B(_agentLostUnsafe)} guide={B(_guideUnobservableUnsafe)}]";
+                $"lost={B(_agentLostUnsafe)} guide={B(_guideUnobservableUnsafe)} " +
+                $"unavail={B(_guideUnavailableUnsafe)}]";
             static string B(bool b) => b ? "1" : "0";
+            static string N(bool? b) => b is bool v ? (v ? "1" : "0") : "-";
         }
     }
 }

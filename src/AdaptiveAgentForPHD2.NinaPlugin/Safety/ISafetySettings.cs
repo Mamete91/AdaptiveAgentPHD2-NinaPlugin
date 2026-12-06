@@ -30,5 +30,9 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         bool GuideUnobservableEnabled { get; }
         int GuideSilenceSeconds { get; }        // silenzio oltre il quale il canale e' sospetto
         int GuideUnobservablePolls { get; }     // consolidamento (accumulatore leaky)
+        // §132 — GUIDA NON DISPONIBILE: la catena NINA-PHD2-camera/montatura si rompe dopo
+        // che la guida e' stata usata. Non e' una nuvola: basta una conferma breve.
+        bool GuideUnavailableEnabled { get; }
+        int GuideUnavailableSeconds { get; }
     }
 }

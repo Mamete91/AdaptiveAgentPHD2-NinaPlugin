@@ -1,6 +1,7 @@
 ﻿#nullable enable
 using AdaptiveAgentForPHD2.NinaPlugin.Localization;
 using AdaptiveAgentForPHD2.NinaPlugin.Lifecycle;
+using AdaptiveAgentForPHD2.NinaPlugin.Safety;
 using AdaptiveAgentForPHD2.NinaPlugin.Settings;
 using Newtonsoft.Json;
 using NINA.Core.Model;
@@ -34,6 +35,15 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
     /// sequenze con Newtonsoft e le impostazioni standard ignorano i campi sconosciuti
     /// (verificato nel test RecoveryProbeCompatibilityTests).
     ///
+    /// §132 — RICUCE LA CATENA DELLA GUIDA. Se NINA non e' collegato a PHD2 (PHD2 crashato,
+    /// o scollegato a mano) la sonda collega la guida in NINA: NINA avvia PHD2 se e' sullo
+    /// stesso PC e gli chiede di collegare camera e montatura. Se NINA e' collegato ma PHD2
+    /// ha perso l'attrezzatura (USB), la scollega e la ricollega: e' al collegamento che
+    /// NINA lo chiede a PHD2 (verificato sul sorgente NINA 3.2, PHD2Guider.Connect →
+    /// EnsurePHD2EquipmentConnected). Poi fa ripartire la guida. Al massimo una volta ogni
+    /// 10 minuti (GuideRepairPolicy): il 05/12 il driver ZWO faceva cadere PHD2 a ogni
+    /// tentativo di collegare la camera.
+    ///
     /// Confine di safety: l'istruzione LEGGE lo stato del monitor (come il WaitUntilSafe
     /// core) solo per capire quando fermarsi; non giudica e non imposta mai IsSafe.
     /// </summary>
@@ -43,11 +53,14 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
         "the sky, so this instruction takes no exposures: it keeps the judge alive. While unsafe it restarts " +
         "guiding if guiding has stopped, if the guide star has been lost for longer than the minimum interval, " +
         "or once per restart interval of continued unsafe (postponed while the guide is confirming a clear " +
-        "sky); it ends on its own when the monitor returns SAFE.\n\n" +
+        "sky). If the guider is disconnected (PHD2 closed, or PHD2 lost its guide camera or mount) it first " +
+        "reconnects it in N.I.N.A., at most once every 10 minutes. It ends on its own when the monitor returns SAFE.\n\n" +
         "IT: passo di recupero per il Trigger On Unsafe ('Before Waiting For Safety'). Il cielo lo giudica la " +
         "guida, quindi non scatta pose: tiene vivo il giudice. Durante l'unsafe fa ripartire la guida se si e' " +
         "fermata, se la stella resta persa piu' dell'intervallo minimo, o una volta ogni intervallo di riavvio di " +
-        "unsafe (rimandato mentre la guida conferma il sereno); finisce da sola quando il monitor torna SAFE.")]
+        "unsafe (rimandato mentre la guida conferma il sereno). Se la guida e' scollegata (PHD2 chiuso, o PHD2 ha perso " +
+        "camera di guida o montatura) prima la ricollega in N.I.N.A., al massimo una volta ogni 10 minuti. Finisce da " +
+        "sola quando il monitor torna SAFE.")]
     [ExportMetadata("Icon", "HourglassSVG")]
     [ExportMetadata("Category", "Adaptive Agent for PHD2")]
     [Export(typeof(ISequenceItem))]
@@ -60,6 +73,10 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
 
         // Ultimo riavvio della guida: condiviso tra istanze (floor dell'intervallo minimo).
         private static DateTimeOffset _lastRestartUtc = DateTimeOffset.MinValue;
+        // §132 — ultimo tentativo di ricollegare la guida in NINA (condiviso tra istanze).
+        private static DateTimeOffset _lastRepairUtc = DateTimeOffset.MinValue;
+        // §132 — quanto si aspetta il collegamento della guida (NINA puo' dover avviare PHD2).
+        private static readonly TimeSpan RepairTimeout = TimeSpan.FromMinutes(2);
 
         private readonly ISafetyMonitorMediator _safetyMediator;
         private readonly IGuiderMediator _guiderMediator;
@@ -126,10 +143,9 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
         public bool Validate()
         {
             var issues = new List<string>();
-            if (!_guiderMediator.GetInfo().Connected)
-            {
-                issues.Add(Loc.T("Probe_Issue_Guider"));
-            }
+            // §132 — la guida scollegata NON e' piu' un impedimento: e' proprio uno dei guasti
+            // che la sonda ripara. Prima, con PHD2 caduto, NINA segnava la sonda FAILED
+            // senza eseguirla (SequenceItem.Run: validazione fallita → FAILED, niente Execute).
             if (!_safetyMediator.GetInfo().Connected)
             {
                 issues.Add(Loc.T("Probe_Issue_Safety"));
@@ -168,8 +184,40 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
                     return;
                 }
 
-                var (attesa, persa, persaDa, conferma) = await ReadGuideStatusAsync().ConfigureAwait(false);
+                var (attesa, persa, persaDa, conferma, attrezzatura) = await ReadGuideStatusAsync().ConfigureAwait(false);
                 var ora = DateTimeOffset.UtcNow;
+
+                // §132 — prima la catena: senza guida collegata non c'e' giudice da tenere vivo.
+                var riparazione = GuideRepairPolicy.Decide(GuidaNinaCollegata(), attrezzatura, ora - _lastRepairUtc);
+                if (riparazione != GuideRepair.None)
+                {
+                    _lastRepairUtc = ora;
+                    _lastRestartUtc = ora;
+                    ultimoRiavvio = ora;
+                    nonAttesaDa = null;
+                    try
+                    {
+                        await RepairGuideChainAsync(riparazione, progress, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning($"RecoveryProbe: reconnecting the guider FAILED ({ex.Message}) — "
+                                       + $"next attempt in {GuideRepairPolicy.MinInterval.TotalMinutes:0} min while unsafe");
+                        if (!toastMostrato)
+                        {
+                            toastMostrato = true;
+                            ToastHelper.Show(() => NINA.Core.Utility.Notification.Notification.ShowWarning(
+                                string.Format(Loc.T("Toast_GuideRepairFailed"), ex.Message)));
+                        }
+                    }
+                    await Task.Delay(PollInterval, token).ConfigureAwait(false);
+                    continue;
+                }
+
                 bool liberoDaIntervallo = ora - _lastRestartUtc >= minInterval;
                 if (attesa == false) { nonAttesaDa ??= ora; } else { nonAttesaDa = null; }
                 var (motivo, fermaPrima) = GuideRestartPolicy.Decide(
@@ -248,22 +296,84 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
             Logger.Info("RecoveryProbe: guiding restarted — the guide channel will confirm the sky");
         }
 
+        /// <summary>§132 — collega la guida in NINA (o la scollega e ricollega, perche' PHD2
+        /// ricolleghi camera e montatura), poi la fa ripartire.</summary>
+        private async Task RepairGuideChainAsync(GuideRepair tipo, IProgress<ApplicationStatus>? progress,
+                                                 CancellationToken token)
+        {
+            if (IsSafeNow()) { return; }
+            if (tipo == GuideRepair.Reconnect)
+            {
+                Logger.Warning("RecoveryProbe: PHD2 reports its guide camera or mount disconnected — "
+                               + "reconnecting the guider in N.I.N.A., which asks PHD2 to reconnect its equipment");
+                progress?.Report(new ApplicationStatus { Status = "Recovery probe: reconnecting the guider" });
+                await _guiderMediator.Disconnect().ConfigureAwait(false);
+            }
+            else
+            {
+                Logger.Warning("RecoveryProbe: N.I.N.A. is not connected to PHD2 — connecting the guider "
+                               + "(N.I.N.A. starts PHD2 if needed and asks it to connect camera and mount)");
+                progress?.Report(new ApplicationStatus { Status = "Recovery probe: connecting the guider" });
+            }
+
+            var collega = _guiderMediator.Connect();
+            var finito = await Task.WhenAny(collega, Task.Delay(RepairTimeout, token)).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (finito != collega)
+            {
+                // Il collegamento continua per conto suo: si osserva l'eventuale errore per non
+                // lasciare un'eccezione di task non osservata.
+                _ = collega.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                throw new TimeoutException(
+                    $"the guider is still connecting after {RepairTimeout.TotalMinutes:0} min");
+            }
+            if (!await collega.ConfigureAwait(false))
+            {
+                throw new InvalidOperationException("connecting the guider did not succeed");
+            }
+            Logger.Info("RecoveryProbe: guider connected again — restarting guiding");
+            await RestartGuidingAsync("guide chain repaired", false, progress, token).ConfigureAwait(false);
+        }
+
+        /// <summary>§132 — NINA e' collegato a PHD2? Se non si riesce a leggerlo si risponde
+        /// "si'": su un'informazione mancante la sonda non tocca la guida.</summary>
+        private bool GuidaNinaCollegata()
+        {
+            try
+            {
+                return _guiderMediator.GetInfo().Connected;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
         /// <summary>§126-bis — GET /status → (guida attesa, stella persa, da quanti secondi,
-        /// §126-sexies: la guida sta confermando il sereno).
+        /// §126-sexies: la guida sta confermando il sereno, §132: PHD2 ha camera e montatura).
         /// Graceful: qualunque errore => tutto null e nessuna azione.</summary>
-        private async Task<(bool? Attesa, bool? Persa, double? PersaDa, bool? Conferma)> ReadGuideStatusAsync()
+        private async Task<(bool? Attesa, bool? Persa, double? PersaDa, bool? Conferma, bool? Attrezzatura)> ReadGuideStatusAsync()
         {
             try
             {
                 var url = _settings.DashboardUrl.TrimEnd('/') + "/status";
                 using var response = await _http.GetAsync(url).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode) { return (null, null, null, null); }
+                if (!response.IsSuccessStatusCode) { return (null, null, null, null, null); }
                 var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
+                // §132 — Agente 3.4.1: la risposta di PHD2 a get_connected (null se PHD2 e' giu').
+                bool? attrezzatura = null;
+                if (doc.RootElement.TryGetProperty("controller", out var ctrl)
+                    && ctrl.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && ctrl.TryGetProperty("phd2_attrezzatura", out var pa))
+                {
+                    if (pa.ValueKind == System.Text.Json.JsonValueKind.True) { attrezzatura = true; }
+                    else if (pa.ValueKind == System.Text.Json.JsonValueKind.False) { attrezzatura = false; }
+                }
                 if (!doc.RootElement.TryGetProperty("guide_health", out var gh)
                     || gh.ValueKind != System.Text.Json.JsonValueKind.Object)
                 {
-                    return (null, null, null, null);
+                    return (null, null, null, null, attrezzatura);
                 }
                 bool? attesa = null, persa = null;
                 double? persaDa = null;
@@ -290,11 +400,11 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Sequencer
                     if (sc.ValueKind == System.Text.Json.JsonValueKind.True) { conferma = true; }
                     else if (sc.ValueKind == System.Text.Json.JsonValueKind.False) { conferma = false; }
                 }
-                return (attesa, persa, persaDa, conferma);
+                return (attesa, persa, persaDa, conferma, attrezzatura);
             }
             catch
             {
-                return (null, null, null, null);
+                return (null, null, null, null, null);
             }
         }
 

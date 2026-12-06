@@ -72,8 +72,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         // ISafetyMonitor: NINA la renderizza come testo (TextBlock) — niente immagini,
         // ma \n e caratteri unicode di albero sono supportati.
         public string Description => Loc.T("Monitor_Description");
-        public string DriverInfo => "Adaptive Agent for PHD2 v1.16.1.0 — sky conditions monitor (virtual safety device)";
-        public string DriverVersion => "1.16.1.0";
+        public string DriverInfo => "Adaptive Agent for PHD2 v1.17.0.0 — sky conditions monitor (virtual safety device)";
+        public string DriverVersion => "1.17.0.0";
         public string Category => "N.I.N.A.";
         // GUID stabile, distinto dal GUID del plugin (6F2E9C19-...). Generato una volta sola e hard-coded.
         public string Id => "10A715AD-903C-499E-9CC7-CA8E66A49B7C";
@@ -264,6 +264,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
         {
             if (!Connected) { return; }
 
+            // §132 — il terzo anello della catena non lo vede l'Agente: NINA e' collegato a PHD2?
+            snap = snap with { NinaGuiderConnected = LeggiGuidaNina() };
             var decision = _engine.Evaluate(snap, _settings);
             if (_engine.JudgeChangedThisTick)
             {
@@ -300,6 +302,14 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
                                         + "(PHD2 stopped delivering guide frames while guiding was expected)");
                             ShowToast(() => Notification.ShowWarning(
                                 Loc.T("Toast_GuideUnobservable")));
+                            break;
+
+                        case SafetyCause.GuideUnavailable:
+                            Logger.Info("Adaptive Agent Safety Monitor: UNSAFE — guiding is no longer usable by the sequence ("
+                                        + GuideChain.Describe(snap.NinaGuiderConnected, snap.Phd2Link, snap.Phd2EquipmentConnected)
+                                        + ") after guiding had been in use");
+                            ShowToast(() => Notification.ShowWarning(
+                                Loc.T("Toast_GuideUnavailable")));
                             break;
 
                         case SafetyCause.AgentLost:
@@ -408,6 +418,7 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
                         SafetyCause.Cloud => "CLOUD",
                         SafetyCause.AgentLost => "AGENT_LOST",
                         SafetyCause.GuideUnobservable => "GUIDE_UNOBSERVABLE",
+                        SafetyCause.GuideUnavailable => "GUIDE_UNAVAILABLE",
                         SafetyCause.StarLost => "STAR_LOST",
                         _ => null,
                     };
@@ -419,6 +430,21 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Safety
             {
                 // La presentazione non puo' MAI disturbare la sicurezza.
                 Logger.Debug($"Safety state publish skipped ({ex.Message})");
+            }
+        }
+
+        /// <summary>§132 — NINA e' collegato a PHD2? Letto da NINA stesso; null se il plugin non
+        /// ha (ancora) il servizio della guida o la lettura fallisce: ignoto, non "no".</summary>
+        private static bool? LeggiGuidaNina()
+        {
+            try
+            {
+                return AgentServices.Instance.GuiderMediator?.GetInfo()?.Connected;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"Guide chain: N.I.N.A. guider state unreadable ({ex.Message})");
+                return null;
             }
         }
 

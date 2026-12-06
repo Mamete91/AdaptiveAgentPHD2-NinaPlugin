@@ -30,12 +30,14 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Plugin
         [ImportingConstructor]
         public AdaptiveAgentForPHD2Plugin(IImageSaveMediator imageSaveMediator,
                                           NINA.Equipment.Interfaces.Mediator.ITelescopeMediator telescopeMediator,
-                                          NINA.Profile.Interfaces.IProfileService profileService)
+                                          NINA.Profile.Interfaces.IProfileService profileService,
+                                          NINA.Equipment.Interfaces.Mediator.IGuiderMediator guiderMediator)
         {
             var services = AgentServices.Instance;
             // §72 — la protezione meridiano ha bisogno di leggere la montatura (side of
             // pier, angolo orario, tracking) e le impostazioni MF del profilo.
-            services.AttachNinaServices(telescopeMediator, profileService);
+            // §132 — e la guida di NINA, per sapere se la catena della guida e' intera.
+            services.AttachNinaServices(telescopeMediator, profileService, guiderMediator);
             _telemetryForwarder = new AgentTelemetryForwarder(imageSaveMediator, services.Settings);
             _lifecycle = new AgentLifecycleCoordinator(
                 services.Settings, services.HealthChecker, services.Launcher);

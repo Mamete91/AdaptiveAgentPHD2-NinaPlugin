@@ -51,7 +51,13 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
         bool? ChannelReady = null,          // §71 — stella tracciata in modo stabile
         // §126-bis — l'Agente DICHIARA di poter fare da giudice del cielo (3.1+,
         // sensore acceso e canale osservato). Assente o falso => nessun giudice delle nubi (§128).
-        bool GuideJudgeReady = false);
+        bool GuideJudgeReady = false,
+        // §132 — la catena della guida (Agente 3.4.1). null = ignoto (Agente vecchio, o
+        // PHD2 caduto per l'attrezzatura): si decide solo su un "no" esplicito.
+        bool? Phd2Link = null,              // l'Agente parla con PHD2
+        bool? Phd2EquipmentConnected = null,// PHD2 ha camera e montatura (get_connected)
+        // Non viene dall'Agente: lo aggiunge il monitor leggendo NINA (IGuiderMediator).
+        bool? NinaGuiderConnected = null);
 
     /// <summary>
     /// Poller leggero che interroga GET &lt;DashboardUrl&gt;/about a intervalli regolari.
@@ -198,6 +204,15 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
             }
         }
 
+        /// <summary>Un booleano JSON esplicito, altrimenti null (assente, null, altro tipo).</summary>
+        private static bool? LeggiBool(JsonElement blocco, string nome)
+        {
+            if (!blocco.TryGetProperty(nome, out var v)) { return null; }
+            return v.ValueKind == JsonValueKind.True ? true
+                 : v.ValueKind == JsonValueKind.False ? false
+                 : (bool?)null;
+        }
+
         /// <summary>
         /// Legge GET /status estraendo SOLO controller.guiding_state via JsonDocument (niente DTO pesante).
         /// Errori di rete / payload malformato / campo assente => AgentStatusSnapshot(null, false).
@@ -335,6 +350,10 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
                     && controller.TryGetProperty("guiding_state", out var gs)
                     && gs.ValueKind == JsonValueKind.String)
                 {
+                    // §132 — la catena della guida vista dall'Agente (3.4.1). Assente o null
+                    // => ignoto.
+                    bool? phd2Link = LeggiBool(controller, "phd2_link");
+                    bool? phd2Equipment = LeggiBool(controller, "phd2_attrezzatura");
                     return new AgentStatusSnapshot(gs.GetString(), true, transpState, transpFresh,
                                                    transpIndex, telemetryAge, AgentReachable: true,
                                                    GuideFrameAgeS: guideFrameAge,
@@ -348,7 +367,9 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Health
                                                    StarTracked: starTracked,
                                                    SkyOk: skyOk,
                                                    ChannelReady: channelReady,
-                                                   GuideJudgeReady: guideJudgeReady);
+                                                   GuideJudgeReady: guideJudgeReady,
+                                                   Phd2Link: phd2Link,
+                                                   Phd2EquipmentConnected: phd2Equipment);
                 }
                 // Payload presente ma senza il campo atteso => no-op per il decision engine.
                 return new AgentStatusSnapshot(null, false);

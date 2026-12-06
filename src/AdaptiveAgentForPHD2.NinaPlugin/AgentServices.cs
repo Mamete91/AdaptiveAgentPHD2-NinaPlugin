@@ -27,13 +27,17 @@ namespace AdaptiveAgentForPHD2.NinaPlugin
         // (protezione meridiano Idle) se il plugin non li ha ancora agganciati.
         public NINA.Equipment.Interfaces.Mediator.ITelescopeMediator? TelescopeMediator { get; private set; }
         public NINA.Profile.Interfaces.IProfileService? ProfileService { get; private set; }
+        // §132 — la guida di NINA: il monitor legge se NINA e' collegato a PHD2.
+        public NINA.Equipment.Interfaces.Mediator.IGuiderMediator? GuiderMediator { get; private set; }
 
         public void AttachNinaServices(
             NINA.Equipment.Interfaces.Mediator.ITelescopeMediator telescopeMediator,
-            NINA.Profile.Interfaces.IProfileService profileService)
+            NINA.Profile.Interfaces.IProfileService profileService,
+            NINA.Equipment.Interfaces.Mediator.IGuiderMediator guiderMediator)
         {
             TelescopeMediator = telescopeMediator;
             ProfileService = profileService;
+            GuiderMediator = guiderMediator;
         }
         public AgentLauncher Launcher { get; }
         public AgentHealthChecker HealthChecker { get; }

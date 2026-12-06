@@ -62,6 +62,11 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
         public const int DefaultGuideUnobservablePolls = 3;
         public const int MinGuideUnobservablePolls = 1;
         public const int MaxGuideUnobservablePolls = 60;
+        // §132 — guida non disponibile (catena NINA-PHD2-attrezzatura rotta).
+        public const bool DefaultGuideUnavailableEnabled = true;
+        public const int DefaultGuideUnavailableSeconds = 60;
+        public const int MinGuideUnavailableSeconds = 15;
+        public const int MaxGuideUnavailableSeconds = 600;
         // §79/§126 — poll di segnale crollato della stella di guida prima dell'UNSAFE per
         // nubi: con i 90 s di conferma dell'Agente, circa 3 minuti e mezzo al default.
         public const int DefaultSkyDegradingUnsafePolls = 8;
@@ -97,6 +102,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
         private bool _guideUnobservableEnabled = DefaultGuideUnobservableEnabled;
         private int _guideSilenceSeconds = DefaultGuideSilenceSeconds;
         private int _guideUnobservablePolls = DefaultGuideUnobservablePolls;
+        private bool _guideUnavailableEnabled = DefaultGuideUnavailableEnabled;
+        private int _guideUnavailableSeconds = DefaultGuideUnavailableSeconds;
         private int _skyDegradingUnsafePolls = DefaultSkyDegradingUnsafePolls;
         private bool _meridianProtectionEnabled = DefaultMeridianProtectionEnabled;
         private int _meridianLeadMinutes = DefaultMeridianLeadMinutes;
@@ -370,6 +377,38 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
         }
 
         /// <summary>
+        /// §132 — kill-switch del latch GUIDE_UNAVAILABLE: la catena della guida (NINA
+        /// collegato a PHD2, PHD2 raggiungibile, camera e montatura collegate in PHD2) si
+        /// rompe dopo che la guida e' stata usata.
+        /// </summary>
+        public bool GuideUnavailableEnabled
+        {
+            get => _guideUnavailableEnabled;
+            set
+            {
+                if (_guideUnavailableEnabled == value) { return; }
+                _guideUnavailableEnabled = value;
+                RaisePropertyChanged();
+                Save();
+            }
+        }
+
+        /// <summary>§132 — secondi di catena rotta prima di UNSAFE (accumulatore leaky,
+        /// in controlli: secondi / intervallo). Copre la riconnessione che PHD2 tenta da solo.</summary>
+        public int GuideUnavailableSeconds
+        {
+            get => _guideUnavailableSeconds;
+            set
+            {
+                var clamped = Math.Clamp(value, MinGuideUnavailableSeconds, MaxGuideUnavailableSeconds);
+                if (_guideUnavailableSeconds == clamped) { return; }
+                _guideUnavailableSeconds = clamped;
+                RaisePropertyChanged();
+                Save();
+            }
+        }
+
+        /// <summary>
         /// §60 — lingua dell'interfaccia del plugin ("" = segue N.I.N.A.). Aggiorna la
         /// UI live via Loc (indexer bindabile); non tocca mai la cultura di N.I.N.A.
         /// </summary>
@@ -453,6 +492,12 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
                         settings.GuideUnobservablePolls =
                             (dto.GuideUnobservablePolls == null || dto.GuideUnobservablePolls == 0)
                                 ? DefaultGuideUnobservablePolls : dto.GuideUnobservablePolls.Value;
+                        // §132 — assenti in un settings.json di un plugin precedente: di fabbrica.
+                        settings.GuideUnavailableEnabled =
+                            dto.GuideUnavailableEnabled ?? DefaultGuideUnavailableEnabled;
+                        settings.GuideUnavailableSeconds =
+                            (dto.GuideUnavailableSeconds == null || dto.GuideUnavailableSeconds == 0)
+                                ? DefaultGuideUnavailableSeconds : dto.GuideUnavailableSeconds.Value;
                         settings.SkyDegradingUnsafePolls =
                             (dto.SkyDegradingUnsafePolls == null || dto.SkyDegradingUnsafePolls == 0)
                                 ? DefaultSkyDegradingUnsafePolls : dto.SkyDegradingUnsafePolls.Value;
@@ -495,6 +540,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
                     GuideUnobservableEnabled = _guideUnobservableEnabled,
                     GuideSilenceSeconds = _guideSilenceSeconds,
                     GuideUnobservablePolls = _guideUnobservablePolls,
+                    GuideUnavailableEnabled = _guideUnavailableEnabled,
+                    GuideUnavailableSeconds = _guideUnavailableSeconds,
                     // §126-quater — mancava: il valore impostato dalle Opzioni tornava a 8
                     // a ogni riavvio di NINA. E' la soglia delle nubi.
                     SkyDegradingUnsafePolls = _skyDegradingUnsafePolls,
@@ -535,6 +582,8 @@ namespace AdaptiveAgentForPHD2.NinaPlugin.Settings
             public bool? GuideUnobservableEnabled { get; set; }
             public int? GuideSilenceSeconds { get; set; }
             public int? GuideUnobservablePolls { get; set; }
+            public bool? GuideUnavailableEnabled { get; set; }
+            public int? GuideUnavailableSeconds { get; set; }
             public int? SkyDegradingUnsafePolls { get; set; }
             public bool? MeridianProtectionEnabled { get; set; }
             public int? MeridianLeadMinutes { get; set; }
